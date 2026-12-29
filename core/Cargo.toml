@@ -1,0 +1,10 @@
+[package]
+name = "keyzen-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Protocol core for Keyzen Desktop: HKP index parsing, OpenPGP key inspection and WKD hashing."
+
+[lib]
+name = "keyzen_core"
+crate-type = ["staticlib", "cdylib", "rlib"]

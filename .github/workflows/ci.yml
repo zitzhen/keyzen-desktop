@@ -1,0 +1,79 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  commits:
+    name: Commit messages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Check Conventional Commits and DCO sign-off
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            git fetch origin "$BASE_REF" --depth=0 || true
+            RANGE="origin/$BASE_REF..HEAD"
+          elif [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            RANGE="$BEFORE_SHA..$HEAD_SHA"
+          else
+            RANGE="HEAD~1..HEAD"
+          fi
+          echo "Checking $RANGE"
+          python3 scripts/check-commits.py "$RANGE"
+
+  test-build:
+    name: Test and build (Qt 6)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Install Qt 6 and QML modules
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libgl1-mesa-dev libxkbcommon-dev \
+            qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-declarative-dev-tools \
+            qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+            qml6-module-qtquick-window qml6-module-qtquick-dialogs \
+            qml6-module-qtqml-workerscript qml6-module-qtqml-models
+      - name: Put Qt 6 qmake on PATH
+        run: echo "/usr/lib/qt6/bin" >> "$GITHUB_PATH"
+      - name: Unit and protocol tests
+        run: cargo test --workspace
+      - name: Release build
+        run: cargo build --release -p keyzen-desktop
+      - name: Offscreen interface smoke
+        run: |
+          python3 scripts/mock_keyserver.py --port 8765 &
+          MOCK_PID=$!
+          trap 'kill "$MOCK_PID" 2>/dev/null || true' EXIT
+          sleep 1
+          export QT_QPA_PLATFORM=offscreen
+          run_shot() {
+            timeout 40 ./target/release/keyzen-desktop \
+              --isolated-settings --server http://127.0.0.1:8765 \
+              --screenshot "/tmp/$1.png" --screenshot-delay 1500 "${@:2}"
+            test -s "/tmp/$1.png"
+          }
+          run_shot search --query keyzen
+          run_shot verify --page verify --verify-email test@keyzen.example
+          run_shot submit --page submit --submit-key core/tests/fixtures/rsa2uids.asc
+          run_shot settings --page settings
+          run_shot search-dark --query keyzen --theme dark

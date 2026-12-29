@@ -1,0 +1,14 @@
+# Rust build output
+/target/
+/core/target/
+
+# Qt / CMake leftovers from older builds
+/build/
+
+# Python bytecode from helper scripts
+__pycache__/
+*.pyc
+
+# Editor and OS noise
+.DS_Store
+*.swp
